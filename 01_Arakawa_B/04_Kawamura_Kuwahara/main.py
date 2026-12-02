@@ -43,7 +43,7 @@ parser.add_argument("-t", "--time", type=float, default=120., help="maximum simu
 parser.add_argument("-u", "--u_tol", type=float, default=1e-8, help="convergence tolerance for velocity")
 parser.add_argument("-p", "--p_tol", type=float, default=1e-6, help="convergence tolerance for pressure")
 parser.add_argument("-i", "--it_max", type=int, default=int(5e3), help="maximum iteration for PPE")
-parser.add_argument("-s", "--Cs", type=float, default=.1, help="Smagorinsky constant")
+parser.add_argument("-s", "--Cs", type=float, default=0.0, help="Smagorinsky constant")
 args = parser.parse_args()
 
 
@@ -390,11 +390,11 @@ def main():
     dt *= .4                     # safety
 
     # variables
-    u = np.zeros(shape=(Nz, Ny, Nx)) + 1e-9
-    v = np.zeros(shape=(Nz, Ny, Nx)) + 1e-9
-    w = np.zeros(shape=(Nz, Ny, Nx)) + 1e-9
-    p = np.zeros(shape=(Nz-1, Ny-1, Nx-1)) + 1e-9
-    b = np.zeros(shape=(Nz-1, Ny-1, Nx-1)) + 1e-9
+    u = np.zeros(shape=(Nz, Ny, Nx))
+    v = np.zeros(shape=(Nz, Ny, Nx))
+    w = np.zeros(shape=(Nz, Ny, Nx))
+    p = np.zeros(shape=(Nz-1, Ny-1, Nx-1))
+    b = np.zeros(shape=(Nz-1, Ny-1, Nx-1))
     # print(f"u.shape: {u.shape}, v.shape: {v.shape}, w.shape: {w.shape}, p.shape: {p.shape}")
 
     u_tol = args.u_tol    # convergence tolerance for velocity
@@ -408,8 +408,8 @@ def main():
     df_Jiang = pd.DataFrame(ref_Jiang)
     df_Wong = pd.DataFrame(ref_Wong)
 
-    # dt = 5e-4
-    dt = 1e-4   # only for dx=5e-3
+    dt = 5e-4
+    # dt = 1e-4   # only for dx=5e-3
 
     # figure directory
     # dir_res = Path(f"test")
@@ -509,10 +509,10 @@ def main():
         u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = 1., 0., 0.   # z = zmax plane
         u[:, :,  :2], v[:, :,  :2], w[:, :,  :2] = 0., 0., 0.   # z = zmin plane
 
-        # # parabola
-        # U = (X - 0.) * (1. - X) * (Y - 0.) * (1. - Y)
-        # U /= U.max()
-        # u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = U[:, :, -2:], 0., 0.   # z = zmax plane
+        # parabola
+        U = (X - 0.) * (1. - X) * (Y - 0.) * (1. - Y)
+        U /= U.max()
+        u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = U[:, :, -2:], 0., 0.   # z = zmax plane
 
         # converged?
         n += 1
