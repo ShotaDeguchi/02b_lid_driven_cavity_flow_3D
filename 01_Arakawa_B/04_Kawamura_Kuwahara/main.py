@@ -558,7 +558,54 @@ def main():
             print("   >>> main converged")
             end_time = time.perf_counter()
             print(f"   >>> total time: {end_time - start_time:.3f} seconds")
+
+            # save at the convergence
+            # interpolate pressure to cell centers
+            p_npz = np.zeros(shape=(Nx-2, Ny-2, Nz-2))
+            p_npz[:, :, :] = (
+                p[:-1, :-1, :-1] + p[1:, :-1, :-1]
+                + p[:-1, 1:, :-1] + p[:-1, :-1, 1:]
+                + p[1:, 1:, :-1] + p[1:, :-1, 1:]
+                + p[:-1, 1:, 1:] + p[1:, 1:, 1:]
+            ) / 8.
+            p_bar_npz = p_npz - np.mean(p_npz)
+
+            np.savez(
+                dir_npz / f"data_it{n:06d}.npz",
+                x=x, y=y, z=z,
+                X=X, Y=Y, Z=Z,
+                u=u, v=v, w=w,
+                # p=p, p_bar=p_bar,
+                p=p_npz, p_bar=p_bar_npz,
+                dt=dt, t=t
+            )
+            # save as vtk
+            x_vtk = np.ascontiguousarray(X[1:-1, 1:-1, 1:-1].flatten())
+            y_vtk = np.ascontiguousarray(Y[1:-1, 1:-1, 1:-1].flatten())
+            z_vtk = np.ascontiguousarray(Z[1:-1, 1:-1, 1:-1].flatten())
+            u_vtk = np.ascontiguousarray(u[1:-1, 1:-1, 1:-1].flatten())
+            v_vtk = np.ascontiguousarray(v[1:-1, 1:-1, 1:-1].flatten())
+            w_vtk = np.ascontiguousarray(w[1:-1, 1:-1, 1:-1].flatten())
+            p_vtk = np.zeros(shape=(Nx-2, Ny-2, Nz-2))
+            p_vtk[:, :, :] = (
+                p[:-1, :-1, :-1] + p[1:, :-1, :-1]
+                + p[:-1, 1:, :-1] + p[:-1, :-1, 1]
+                + p[1:, 1:, :-1] + p[1:, :-1, 1]
+                + p[:-1, 1:, 1] + p[1:, 1:, 1]
+            ) / 8.
+            p_vtk = p_vtk - np.mean(p_vtk)
+            p_vtk = np.ascontiguousarray(p_vtk.flatten())
+            fname_vtk = (dir_vtk / f"data_it{n:06d}").as_posix()
+            pyevtk.hl.pointsToVTK(
+                fname_vtk,
+                x_vtk, y_vtk, z_vtk,
+                data = {
+                    "Velocity": (u_vtk, v_vtk, w_vtk),
+                    "Pressure": p_vtk,
+                }
+            )
             break
+
         if t > args.time + dt:
             print("   >>> taking too long, terminating now...")
             end_time = time.perf_counter()
