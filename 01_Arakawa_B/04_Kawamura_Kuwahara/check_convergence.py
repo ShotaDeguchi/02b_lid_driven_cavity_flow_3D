@@ -59,15 +59,20 @@ def main():
     x1, x2, y1, y2 = -.2, 0., 0., .2  # subregion of the original image
     axins = ax.inset_axes(
         [.25, .25, .5, .5],
-        xlim=(x1, x2), ylim=(y1, y2), xticklabels=[], yticklabels=[]
+        xlim=(x1, x2),
+        ylim=(y1, y2),
+        xticklabels=[],
+        yticklabels=[]
     )
     axins.plot(u_dx5e_2[Nx_dx5e_2//2, Ny_dx5e_2//2, :], z_dx5e_2[Nx_dx5e_2//2, Ny_dx5e_2//2, :], ls="-", label=r"$\Delta x = 5.0 \times 10^{-2}$")
     axins.plot(u_dx2e_2[Nx_dx2e_2//2, Ny_dx2e_2//2, :], z_dx2e_2[Nx_dx2e_2//2, Ny_dx2e_2//2, :], ls="--", label=r"$\Delta x = 2.0 \times 10^{-2}$")
     axins.plot(u_dx1e_2[Nx_dx1e_2//2, Ny_dx1e_2//2, :], z_dx1e_2[Nx_dx1e_2//2, Ny_dx1e_2//2, :], ls="-.", label=r"$\Delta x = 1.0 \times 10^{-2}$")
     axins.set(
+        xticks=np.linspace(x1, x2, 3),
+        yticks=np.linspace(y1, y2, 3),
         aspect="equal",
     )
-    ax.indicate_inset_zoom(axins, edgecolor="black", alpha=.5)
+    ax.indicate_inset_zoom(axins, edgecolor="black", alpha=1.)
 
     fig.tight_layout()
     fig.savefig(path_fig / "fig.png", dpi=300)
