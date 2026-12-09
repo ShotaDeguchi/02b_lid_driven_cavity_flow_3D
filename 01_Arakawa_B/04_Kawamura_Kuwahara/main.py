@@ -412,16 +412,17 @@ def main():
     # dt = 1e-4   # only for dx=5e-3
 
     # figure directory
-    # dir_res = Path(f"test")
-    dir_res = Path(f"Re{Re:.0f}_dx{dx:.0e}_Cs{args.Cs:.2f}_tol{u_tol:.0e}")
-    dir_res = Path(f"Re{Re:.0f}_Unif_dx{dx:.0e}_dt{dt:.0e}_Cs{args.Cs:.2f}_tol{u_tol:.0e}")   # for code verification
+    bc = "Para"   # "Unif" / "Para"
+    dir_res = Path(f"test")
+    dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.0e}_dt{dt:.0e}_Cs{args.Cs:.2f}_tol{u_tol:.0e}")   # for code verification
     dir_vel = dir_res / "velocity"
     dir_prs = dir_res / "pressure"
     dir_vel_slc = dir_res / "velocity_slice"
     dir_prs_slc = dir_res / "pressure_slice"
     dir_vel_qvr = dir_res / "velocity_quiver"
     dir_vor_slc = dir_res / "vorticity_slice"
-
+    dir_npz = dir_res / "npz"
+    dir_vtk = dir_res / "vtk"
     dir_res.mkdir(exist_ok=True)
     dir_vel.mkdir(exist_ok=True)
     dir_prs.mkdir(exist_ok=True)
@@ -429,11 +430,7 @@ def main():
     dir_prs_slc.mkdir(exist_ok=True)
     dir_vel_qvr.mkdir(exist_ok=True)
     dir_vor_slc.mkdir(exist_ok=True)
-
-    dir_npz = dir_res / "npz"
     dir_npz.mkdir(exist_ok=True)
-
-    dir_vtk = dir_res / "vtk"
     dir_vtk.mkdir(exist_ok=True)
 
     # # prepare coefficient matrix for PPE
@@ -506,22 +503,31 @@ def main():
         u[:2,  :, :], v[:2,  :, :], w[:2,  :, :] = 0., 0., 0.   # x = xmin plane
         u[:, -2:, :], v[:, -2:, :], w[:, -2:, :] = 0., 0., 0.   # y = ymax plane
         u[:,  :2, :], v[:,  :2, :], w[:,  :2, :] = 0., 0., 0.   # y = ymin plane
-        u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = 1., 0., 0.   # z = zmax plane
         u[:, :,  :2], v[:, :,  :2], w[:, :,  :2] = 0., 0., 0.   # z = zmin plane
 
-        # parabola
-        U = (X - 0.) * (1. - X) * (Y - 0.) * (1. - Y)
-        U /= U.max()
-        u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = U[:, :, -2:], 0., 0.   # z = zmax plane
+        if bc == "Unif":
+            u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = 1., 0., 0.   # z = zmax plane
+
+        elif bc == "Para":
+            U = (X - 0.) * (1. - X) * (Y - 0.) * (1. - Y)
+            U /= U.max()
+            u[:, :, -2:], v[:, :, -2:], w[:, :, -2:] = U[:, :, -2:], 0., 0.   # z = zmax plane
 
         # converged?
         n += 1
         t += dt
         C = (u / dx**1 + v / dy**1 + w / dz**1) * dt
         D = (k / dx**2 + k / dy**2 + k / dz**2) * dt
+
+        # relative L2 norm of velocity
         u_res = np.sqrt(np.sum((u - u_old)**2)) / np.sqrt(np.sum(u_old**2))
         v_res = np.sqrt(np.sum((v - v_old)**2)) / np.sqrt(np.sum(v_old**2))
         w_res = np.sqrt(np.sum((w - w_old)**2)) / np.sqrt(np.sum(w_old**2))
+
+        # # finite difference approximation of the temporal derivative of velocity
+        # u_res = np.sqrt(np.sum((u - u_old)**2)) / dt
+        # v_res = np.sqrt(np.sum((v - v_old)**2)) / dt
+        # w_res = np.sqrt(np.sum((w - w_old)**2)) / dt
 
         # velocity at geometric center
         u_geo1 = u[Nz//2, Ny//2, Nx//2]
