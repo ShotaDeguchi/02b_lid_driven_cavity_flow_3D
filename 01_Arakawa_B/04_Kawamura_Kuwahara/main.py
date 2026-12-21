@@ -414,7 +414,12 @@ def main():
     # figure directory
     bc = "Para"   # "Unif" / "Para"
     dir_res = Path(f"test")
-    dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.0e}_dt{dt:.0e}_Cs{args.Cs:.2f}_tol{u_tol:.0e}")   # for code verification
+    dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_tol{u_tol:.2e}")   # for code verification
+    if dir_res.exists():
+        overwrite = input(f"Directory {dir_res} exists. Overwrite? [y/n]: ")
+        if overwrite.lower() != "y":
+            print("Exiting...")
+            exit()
     dir_vel = dir_res / "velocity"
     dir_prs = dir_res / "pressure"
     dir_vel_slc = dir_res / "velocity_slice"
