@@ -219,63 +219,114 @@ def Jacobi(p, b, dx, dy, dz, Nx, Ny, Nz, it_max, tol):
     return p
 
 
-def build_coef_mat(Nx, Ny, Nz, dx, dy, dz):
-    # build coefficient matrix for PPE (for Arakawa B-type grid)
-    N = (Nx - 2) * (Ny - 2) * (Nz - 2)   # number of unknowns
-    A = np.zeros((N, N))
-    for k in range(1, Nz-1):
-        for j in range(1, Ny-1):
-            for i in range(1, Nx-1):
-                row = (k-1) * (Ny-2) * (Nx-2) + (j-1) * (Nx-2) + (i-1)
-                A[row, row] = -2. * (dy**2 * dz**2 + dz**2 * dx**2 + dx**2 * dy**2)
-                # x-direction
-                if i > 1:
-                    col = row - 1
-                    A[row, col] = dy**2 * dz**2
-                if i < Nx - 2:
-                    col = row + 1
-                    A[row, col] = dy**2 * dz**2
-                # y-direction
-                if j > 1:
-                    col = row - (Nx - 2)
-                    A[row, col] = dz**2 * dx**2
-                if j < Ny - 2:
-                    col = row + (Nx - 2)
-                    A[row, col] = dz**2 * dx**2
-                # z-direction
-                if k > 1:
-                    col = row - (Ny - 2) * (Nx - 2)
-                    A[row, col] = dx**2 * dy**2
-                if k < Nz - 2:
-                    col = row + (Ny - 2) * (Nx - 2)
-                    A[row, col] = dx**2 * dy**2
+def make_A(nx, ny, nz, dx, dy, dz, set_prs_guage=True):
+    def make_1d_laplacian(n, h):
+        inv_h2 = 1.0 / (h**2)
+        main = 2.0 * inv_h2 * np.ones(n)
+        off = -1.0 * inv_h2 * np.ones(n - 1)
+        # ノイマン境界条件 (p_0 = p_1, p_{n+1} = p_n)
+        main[0] -= inv_h2
+        main[-1] -= inv_h2
+        return sp.sparse.diags([off, main, off], [-1, 0, 1], shape=(n, n), format="csr")
+
+    Lx = make_1d_laplacian(nx, dx)
+    Ly = make_1d_laplacian(ny, dy)
+    Lz = make_1d_laplacian(nz, dz)
+
+    Ix = sp.sparse.eye(nx, format="csr")
+    Iy = sp.sparse.eye(ny, format="csr")
+    Iz = sp.sparse.eye(nz, format="csr")
+
+    # 配列のメモリ配置 (z, y, x) に合わせたクロネッカー積
+    A = (
+        sp.sparse.kron(Iz, sp.sparse.kron(Iy, Lx), format="csr")
+        + sp.sparse.kron(Iz, sp.sparse.kron(Ly, Ix), format="csr")
+        + sp.sparse.kron(Lz, sp.sparse.kron(Iy, Ix), format="csr")
+    )
+
+    if set_prs_guage:
+        A = A.tolil()
+        A[0, :] = 0.0
+        A[:, 0] = 0.0
+        A[0, 0] = 1.0
+        A = A.tocsr()
+
     return A
 
 
-def build_src_vec(b, Nx, Ny, Nz):
-    """
-    build source vector for PPE (for Arakawa B-type grid)
-    """
-    N = (Nx - 2) * (Ny - 2) * (Nz - 2)   # number of unknowns
-    B = np.zeros(N)
-    for k in range(1, Nz-1):
-        for j in range(1, Ny-1):
-            for i in range(1, Nx-1):
-                row = (k-1) * (Ny-2) * (Nx-2) + (j-1) * (Nx-2) + (i-1)
-                B[row] = - b[k, j, i]
-    return B
+def make_b(b, set_prs_guage=True):
+    b_vec = -b[1:-1, 1:-1, 1:-1].ravel().copy()
+    if set_prs_guage:
+        b_vec[0] = 0.0
+    return b_vec
 
 
-def solve_ppe(A, B, tol=1e-6, maxiter=1000):
-    """
-    solve pressure Poisson equation Ax = B with conjugate gradient method
-    """
-    x, info = sp.sparse.linalg.cg(A, B, tol=tol, maxiter=maxiter)
-    if info == 0:
-        print("   >>> PPE converged with CG method")
+def ConjGrad(
+    A, b, x,
+    tol=1e-9, ord=2, maxiter=int(1e3), precond=None
+):
+    print("\n=== BEGIN: conjugate gradient method ===")
+    x = np.array(x, dtype=np.float64, copy=True)
+
+    if precond is None:
+        print(f">>> preconditioner not used")
+        apply_precond = lambda r: r
+    elif precond == "diag":
+        print(f">>> using diag preconditioner")
+        # 疎行列 (csr_matrix) でも動くように A.diagonal() を使用
+        diag = A.diagonal() if sp.sparse.issparse(A) else np.diag(A)
+        M_inv = 1.0 / diag
+        apply_precond = lambda r: M_inv * r
+    elif precond == "ilu":
+        print(f">>> using Incomplete LU preconditioner")
+        A_sparse = A.tocsc() if sp.sparse.issparse(A) else sp.sparse.csc_matrix(A)
+        ilu = sp.sparse.linalg.spilu(A_sparse)
+        apply_precond = lambda r: ilu.solve(r)
     else:
-        print("   >>> PPE did not converge with CG method")
-    return x
+        raise ValueError(f"{precond} is not a valid preconditioner")
+
+    r0 = b - A @ x
+    z0 = apply_precond(r0)
+    p = np.copy(z0)
+
+    it_log = []
+    res_log = []
+    alpha_log = []
+
+    res = np.linalg.norm(r0, ord=ord)
+    if res < tol:
+        print(f">>> already converged: res: {res:.6e} / tol: {tol:.6e}")
+        print("=== END: conjugate gradient method ===\n")
+        return x, it_log, res_log, alpha_log
+
+    for it in range(0, maxiter + 1):
+        Ap = A @ p
+        rz0 = np.dot(r0, z0)
+        pAp = np.dot(p, Ap)
+        if pAp == 0.0:
+            break
+        alpha = rz0 / pAp
+        x += alpha * p
+        r1 = r0 - alpha * Ap
+        res = np.linalg.norm(r1, ord=ord)
+        if it % 100 == 0:
+            print(f">>> it: {it}, res: {res:.6e} / tol: {tol:.6e}")
+
+        it_log.append(it)
+        res_log.append(res)
+        alpha_log.append(alpha)
+
+        if res < tol:
+            break
+        z1 = apply_precond(r1)
+        beta = np.dot(r1, z1) / rz0
+        p = z1 + beta * p
+        r0 = r1
+        z0 = z1
+
+    print(f">>> it: {len(it_log)}, res: {res:.6e} / tol: {tol:.6e}")
+    print("=== END: conjugate gradient method ===\n")
+    return x, it_log, res_log, alpha_log
 
 
 # @numba.jit(nopython=True)
@@ -414,7 +465,7 @@ def main():
     # figure directory
     bc = "Para"   # "Unif" / "Para"
     dir_res = Path(f"test")
-    dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_tol{u_tol:.2e}")   # for code verification
+    # dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_tol{u_tol:.2e}")   # for code verification
     if dir_res.exists():
         overwrite = input(f"Directory {dir_res} exists. Overwrite? [y/n]: ")
         if overwrite.lower() != "y":
@@ -445,6 +496,13 @@ def main():
     # # exit()
 
     DOF = len(u.flatten()) + len(v.flatten()) + len(w.flatten()) + len(p.flatten())
+
+    # prep for PPE
+    use_cg = True
+    set_prs_guage = True
+    precond = "diag"   # None / "diag" / "ilu"
+    nz_in, ny_in, nx_in = p[1:-1, 1:-1, 1:-1].shape
+    A_mat = make_A(nx_in, ny_in, nz_in, dx, dy, dz, set_prs_guage=set_prs_guage)
 
     # main loop
     n = 0
@@ -481,9 +539,26 @@ def main():
         # source term for PPE (for Arakawa B-type grid)
         b, div_u_hat = get_source(u_hat, v_hat, w_hat, dx, dy, dz, dt, b)
 
-        # # solve PPE
-        p = Jacobi(p, b, dx, dy, dz, Nx, Ny, Nz, it_max, p_tol)
-        # print(p.shape)
+        # solve PPE with Jacobi
+        if not use_cg:
+            p = Jacobi(p, b, dx, dy, dz, Nx, Ny, Nz, it_max, p_tol)
+        else:
+            b_vec = make_b(b, set_prs_guage=set_prs_guage)
+            x0 = p[1:-1, 1:-1, 1:-1].ravel()
+            p_vec, it_log, res_log, alpha_log = ConjGrad(
+                A_mat, b_vec, x0,
+                tol=p_tol, ord=2, maxiter=it_max, precond=precond
+            )
+
+            # 内部領域へ戻してノイマン境界条件を適用
+            p[1:-1, 1:-1, 1:-1] = p_vec.reshape(p[1:-1, 1:-1, 1:-1].shape)
+            p[0,  :, :] = p[1,  :, :]   # x = xmin plane
+            p[-1, :, :] = p[-2, :, :]   # x = xmax plane
+            p[:,  0, :] = p[:,  1, :]   # y = ymin plane
+            p[:, -1, :] = p[:, -2, :]   # y = ymax plane
+            p[:, :,  0] = p[:, :,  1]   # z = zmin plane
+            p[:, :, -1] = p[:, :, -2]   # z = zmax plane
+
 
         # # solve PPE with conjugate gradient method
         # B = build_src_vec(b, Nx, Ny, Nz)
