@@ -27,25 +27,24 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 import numba
-
 import pyevtk
 
-sys.path.append(
-    os.path.join(os.path.dirname(__file__), "..", "..")
-)
+sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 from reference import *
 
+# ==============================================================================
 
 parser = argparse.ArgumentParser()
 parser.add_argument("-d", "--dx", type=float, default=2e-2, help="grid spacing")
 parser.add_argument("-r", "--Re", type=float, default=1e3, help="Reynolds number")
 parser.add_argument("-t", "--time", type=float, default=120., help="maximum simulation time")
-parser.add_argument("-u", "--u_tol", type=float, default=1e-8, help="convergence tolerance for velocity")
-parser.add_argument("-p", "--p_tol", type=float, default=1e-6, help="convergence tolerance for pressure")
+parser.add_argument("-u", "--u_tol", type=float, default=1e-9, help="convergence tolerance for velocity")
+parser.add_argument("-p", "--p_tol", type=float, default=1e-9, help="convergence tolerance for pressure")
 parser.add_argument("-i", "--it_max", type=int, default=int(5e3), help="maximum iteration for PPE")
 parser.add_argument("-s", "--Cs", type=float, default=0.0, help="Smagorinsky constant")
 args = parser.parse_args()
 
+# ==============================================================================
 
 def plot_setting():
     plt.style.use("default")
@@ -61,6 +60,7 @@ def plot_setting():
     plt.rcParams["legend.facecolor"] = "w"
     plt.rcParams["savefig.dpi"] = 300
 
+# ==============================================================================
 
 # @numba.jit(nopython=True)   # didnt work well...
 def get_advection(u, v, w, dx, dy, dz, beta=1./4.):
@@ -261,10 +261,7 @@ def make_b(b, set_prs_guage=True):
     return b_vec
 
 
-def ConjGrad(
-    A, b, x,
-    tol=1e-9, ord=2, maxiter=int(1e3), precond=None
-):
+def ConjGrad(A, b, x, tol=1e-9, ord=2, maxiter=int(1e3), precond=None):
     print("\n=== BEGIN: conjugate gradient method ===")
     x = np.array(x, dtype=np.float64, copy=True)
 
@@ -273,13 +270,19 @@ def ConjGrad(
         apply_precond = lambda r: r
     elif precond == "diag":
         print(f">>> using diag preconditioner")
-        # 疎行列 (csr_matrix) でも動くように A.diagonal() を使用
-        diag = A.diagonal() if sp.sparse.issparse(A) else np.diag(A)
+        if sp.sparse.issparse(A):
+            diag = A.diagonal()
+        else:
+            diag = np.diag(A)
         M_inv = 1.0 / diag
         apply_precond = lambda r: M_inv * r
     elif precond == "ilu":
         print(f">>> using Incomplete LU preconditioner")
-        A_sparse = A.tocsc() if sp.sparse.issparse(A) else sp.sparse.csc_matrix(A)
+        if sp.sparse.issparse(A):
+            A_sparse = A.tocsc()
+        else:
+            A_sparse = sp.sparse.csc_matrix(A)
+
         ilu = sp.sparse.linalg.spilu(A_sparse)
         apply_precond = lambda r: ilu.solve(r)
     else:
@@ -293,7 +296,8 @@ def ConjGrad(
     res_log = []
     alpha_log = []
 
-    res = np.linalg.norm(r0, ord=ord)
+    b_norm = np.linalg.norm(b, ord=ord)
+    res = np.linalg.norm(r0, ord=ord) / b_norm
     if res < tol:
         print(f">>> already converged: res: {res:.6e} / tol: {tol:.6e}")
         print("=== END: conjugate gradient method ===\n")
@@ -308,7 +312,7 @@ def ConjGrad(
         alpha = rz0 / pAp
         x += alpha * p
         r1 = r0 - alpha * Ap
-        res = np.linalg.norm(r1, ord=ord)
+        res = np.linalg.norm(r1, ord=ord) / b_norm
         if it % 100 == 0:
             print(f">>> it: {it}, res: {res:.6e} / tol: {tol:.6e}")
 
@@ -353,6 +357,7 @@ def get_pressure_gradient(p, dx, dy, dz):
     )
     return p_x, p_y, p_z
 
+# ==============================================================================
 
 def main():
     # timer
