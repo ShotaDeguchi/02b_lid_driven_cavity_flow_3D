@@ -38,7 +38,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("-d", "--dx", type=float, default=2e-2, help="grid spacing")
 parser.add_argument("-r", "--Re", type=float, default=1e3, help="Reynolds number")
 parser.add_argument("-t", "--time", type=float, default=120., help="maximum simulation time")
-parser.add_argument("-u", "--u_tol", type=float, default=1e-9, help="convergence tolerance for velocity")
+parser.add_argument("-u", "--u_tol", type=float, default=1e-8, help="convergence tolerance for velocity")
 parser.add_argument("-p", "--p_tol", type=float, default=1e-6, help="convergence tolerance for pressure")
 parser.add_argument("-i", "--it_max", type=int, default=int(5e3), help="maximum iteration for PPE")
 parser.add_argument("-s", "--Cs", type=float, default=0.0, help="Smagorinsky constant")
@@ -297,6 +297,8 @@ def ConjGrad(A, b, x, tol=1e-9, ord=2, maxiter=int(1e3), precond=None):
     alpha_log = []
 
     b_norm = np.linalg.norm(b, ord=ord)
+    if b_norm == 0.:
+        b_norm = 1.   # safeguard
     res = np.linalg.norm(r0, ord=ord) / b_norm
     if res < tol:
         print(f">>> already converged: res: {res:.6e} / tol: {tol:.6e}")
@@ -467,10 +469,22 @@ def main():
     dt = 5e-4
     # dt = 1e-4   # only for dx=5e-3
 
+    # prep for PPE
+    use_cg = True
+    set_prs_guage = True
+    precond = "diag"   # None / "diag" / "ilu"
+    nz_in, ny_in, nx_in = p[1:-1, 1:-1, 1:-1].shape
+    A_mat = make_A(nx_in, ny_in, nz_in, dx, dy, dz, set_prs_guage=set_prs_guage)
+
     # figure directory
     bc = "Para"   # "Unif" / "Para"
-    dir_res = Path(f"test")
+    # dir_res = Path(f"test")
     # dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_tol{u_tol:.2e}")   # for code verification
+    if not use_cg:
+        dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_Jacobi_tol{u_tol:.2e}")   # for code verification
+    else:
+        dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_CG_tol{u_tol:.2e}")   # for code verification
+
     if dir_res.exists():
         overwrite = input(f"Directory {dir_res} exists. Overwrite? [y/n]: ")
         if overwrite.lower() != "y":
@@ -501,13 +515,6 @@ def main():
     # # exit()
 
     DOF = len(u.flatten()) + len(v.flatten()) + len(w.flatten()) + len(p.flatten())
-
-    # prep for PPE
-    use_cg = True
-    set_prs_guage = True
-    precond = "diag"   # None / "diag" / "ilu"
-    nz_in, ny_in, nx_in = p[1:-1, 1:-1, 1:-1].shape
-    A_mat = make_A(nx_in, ny_in, nz_in, dx, dy, dz, set_prs_guage=set_prs_guage)
 
     # main loop
     n = 0
@@ -550,12 +557,12 @@ def main():
         else:
             b_vec = make_b(b, set_prs_guage=set_prs_guage)
             x0 = p[1:-1, 1:-1, 1:-1].ravel()
-            p_vec, it_log, res_log, alpha_log = ConjGrad(
+            p_vec, *_ = ConjGrad(
                 A_mat, b_vec, x0,
                 tol=p_tol, ord=2, maxiter=it_max, precond=precond
             )
 
-            # 内部領域へ戻してノイマン境界条件を適用
+            # reshape p_vec to 3D array and apply boundary conditions
             p[1:-1, 1:-1, 1:-1] = p_vec.reshape(p[1:-1, 1:-1, 1:-1].shape)
             p[0,  :, :] = p[1,  :, :]   # x = xmin plane
             p[-1, :, :] = p[-2, :, :]   # x = xmax plane
@@ -563,7 +570,6 @@ def main():
             p[:, -1, :] = p[:, -2, :]   # y = ymax plane
             p[:, :,  0] = p[:, :,  1]   # z = zmin plane
             p[:, :, -1] = p[:, :, -2]   # z = zmax plane
-
 
         # # solve PPE with conjugate gradient method
         # B = build_src_vec(b, Nx, Ny, Nz)

@@ -23,6 +23,11 @@ def main():
     path_dx1e_2 = Path("Re1000_Para_dx1e-02_dt5e-04_Cs0.00_tol1e-08/npz/data_it120182.npz")
     path_dx5e_3 = Path("Re1000_Para_dx5e-03_dt5e-04_Cs0.00_tol1e-08/npz/data_it120170.npz")
 
+    # path_dx5e_2_cg = Path("Re1000_Para_dx5e-02_dt5e-04_Cs0.00_CG_tol1e-08/npz/data_it105328.npz")
+    # path_dx2e_2_cg = Path("Re1000_Para_dx2e-02_dt5e-04_Cs0.00_CG_tol1e-08/npz/data_it120617.npz")
+    # path_dx1e_2_cg = Path("Re1000_Para_dx1e-02_dt5e-04_Cs0.00_CG_tol1e-08/npz/data_it120182.npz")
+    # path_dx5e_3_cg = Path("Re1000_Para_dx5e-03_dt5e-04_Cs0.00_CG_tol1e-08/npz/data_it120170.npz")
+
     # load
     data_dx5e_2 = np.load(path_dx5e_2)
     data_dx2e_2 = np.load(path_dx2e_2)
