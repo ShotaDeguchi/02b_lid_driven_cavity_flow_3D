@@ -261,7 +261,11 @@ def make_b(b, set_prs_guage=True):
     return b_vec
 
 
-def ConjGrad(A, b, x, tol=1e-9, ord=2, maxiter=int(1e3), precond=None):
+def ConjGrad(
+    A, b, x,
+    tol=1e-9, ord=2, maxiter=int(1e3),
+    precond=None,
+):
     print("\n=== BEGIN: conjugate gradient method ===")
     x = np.array(x, dtype=np.float64, copy=True)
 
@@ -477,7 +481,7 @@ def main():
     A_mat = make_A(nx_in, ny_in, nz_in, dx, dy, dz, set_prs_guage=set_prs_guage)
 
     # figure directory
-    bc = "Para"   # "Unif" / "Para"
+    bc = "Unif"   # "Unif" / "Para"
     # dir_res = Path(f"test")
     # dir_res = Path(f"Re{Re:.0f}_{bc}_dx{dx:.2e}_dt{dt:.2e}_Cs{args.Cs:.2f}_tol{u_tol:.2e}")   # for code verification
     if not use_cg:
